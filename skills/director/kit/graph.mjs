@@ -4,7 +4,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { createCanvas, GlobalFonts, Path2D, Image } from '@napi-rs/canvas';
+import { createCanvas, GlobalFonts, Path2D, Image, loadImage } from '@napi-rs/canvas';
 import { Meter, complete } from './meter.mjs';
 
 export const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..'); // project folder (this file is in src/)
@@ -53,28 +53,65 @@ export function txt(ctx, s, x, cy, size, weight = 400, family = 'Body', color = 
 const iconsFile = path.join(ROOT, 'src/icons.js');
 const ICONS = fs.existsSync(iconsFile) ? new Function(fs.readFileSync(iconsFile, 'utf8') + ';return ICONS')() : {};
 const iconCache = new Map();
-function iconPaths(name) {
+// Each element of the icon as SVG path data, so its strokes can be measured as well as drawn.
+function elementPath(tag, a) {
+  const v = k => +(a[k] || 0);
+  if (tag === 'path') return a.d;
+  if (tag === 'circle' || tag === 'ellipse') { // from the top, clockwise
+    const cx = v('cx'), cy = v('cy'), rx = tag === 'circle' ? v('r') : v('rx'), ry = tag === 'circle' ? v('r') : v('ry');
+    return `M${cx} ${cy - ry}A${rx} ${ry} 0 1 1 ${cx} ${cy + ry}A${rx} ${ry} 0 1 1 ${cx} ${cy - ry}Z`;
+  }
+  if (tag === 'rect') {
+    const x = v('x'), y = v('y'), w = v('width'), h = v('height'), r = Math.min(v('rx') || v('ry'), w / 2, h / 2);
+    if (!r) return `M${x} ${y}H${x + w}V${y + h}H${x}Z`;
+    return `M${x + r} ${y}H${x + w - r}A${r} ${r} 0 0 1 ${x + w} ${y + r}V${y + h - r}A${r} ${r} 0 0 1 ${x + w - r} ${y + h}` +
+      `H${x + r}A${r} ${r} 0 0 1 ${x} ${y + h - r}V${y + r}A${r} ${r} 0 0 1 ${x + r} ${y}Z`;
+  }
+  if (tag === 'line') return `M${v('x1')} ${v('y1')}L${v('x2')} ${v('y2')}`;
+  if (tag === 'polyline' || tag === 'polygon') { const n = a.points.trim().split(/[\s,]+/); return 'M' + n.join(' ') + (tag === 'polygon' ? 'Z' : ''); }
+  return null;
+}
+// paths: one Path2D per element, for drawing the whole icon. strokes: every subpath as a polyline with its length,
+// in the order the SVG lists them, for drawing the icon on partly (draw below 1).
+function iconGeom(name) {
   if (iconCache.has(name)) return iconCache.get(name);
   if (!ICONS[name]) throw new Error('icon not in icons.js: ' + name);
-  const out = [];
+  const paths = [], strokes = [];
   for (const m of ICONS[name].matchAll(/<(\w+)([^>]*)\/>/g)) {
     const a = Object.fromEntries([...m[2].matchAll(/([\w-]+)="([^"]*)"/g)].map(x => [x[1], x[2]]));
-    const p = new Path2D();
-    if (m[1] === 'path') p.addPath(new Path2D(a.d));
-    else if (m[1] === 'circle') p.arc(+a.cx, +a.cy, +a.r, 0, Math.PI * 2);
-    else if (m[1] === 'ellipse') p.ellipse(+a.cx, +a.cy, +a.rx, +a.ry, 0, 0, Math.PI * 2);
-    else if (m[1] === 'rect') p.roundRect(+(a.x || 0), +(a.y || 0), +a.width, +a.height, +(a.rx || 0));
-    else if (m[1] === 'line') { p.moveTo(+a.x1, +a.y1); p.lineTo(+a.x2, +a.y2); }
-    else if (m[1] === 'polyline' || m[1] === 'polygon') { const n = a.points.trim().split(/[\s,]+/).map(Number); p.moveTo(n[0], n[1]); for (let i = 2; i < n.length; i += 2) p.lineTo(n[i], n[i + 1]); if (m[1] === 'polygon') p.closePath(); }
-    out.push(p);
+    const d = elementPath(m[1], a); if (!d) continue;
+    paths.push(new Path2D(d));
+    for (const pts of contours(flatten(d))) {
+      const lens = [0]; for (let i = 1; i < pts.length; i++) lens.push(lens[i - 1] + Math.hypot(pts[i].x - pts[i - 1].x, pts[i].y - pts[i - 1].y));
+      strokes.push({ pts, lens, len: lens[lens.length - 1] });
+    }
   }
-  iconCache.set(name, out); return out;
+  const g = { paths, strokes, total: strokes.reduce((t, s) => t + s.len, 0) };
+  iconCache.set(name, g); return g;
 }
+function contours(pts) { const out = []; for (const p of pts) { if (p.m || !out.length) out.push([]); out[out.length - 1].push(p); } return out; }
+const clamp01 = x => Math.max(0, Math.min(1, x));
 // Stroke a 24-unit icon at (x, y), size px square (the .ico style: stroke 2.2, round caps and joins).
-export function icon(ctx, name, x, y, size, color, lineWidth = 2.2) {
+// draw (0..1) strokes only that share of the icon's length, subpath after subpath, as a pen would draw it.
+export function icon(ctx, name, x, y, size, color, lineWidth = 2.2, draw = 1) {
+  if (draw <= 0) return;
+  const g = iconGeom(name);
   ctx.save(); ctx.translate(x, y); ctx.scale(size / 24, size / 24);
   ctx.strokeStyle = color; ctx.lineWidth = lineWidth; ctx.lineCap = 'round'; ctx.lineJoin = 'round';
-  for (const p of iconPaths(name)) ctx.stroke(p);
+  if (draw >= 1) for (const p of g.paths) ctx.stroke(p);
+  else {
+    let left = draw * g.total;
+    for (const s of g.strokes) {
+      if (left <= 0) break;
+      ctx.beginPath(); ctx.moveTo(s.pts[0].x, s.pts[0].y);
+      for (let i = 1; i < s.pts.length; i++) {
+        if (s.lens[i] <= left) { ctx.lineTo(s.pts[i].x, s.pts[i].y); continue; }
+        const f = (left - s.lens[i - 1]) / (s.lens[i] - s.lens[i - 1] || 1), a = s.pts[i - 1], b = s.pts[i];
+        ctx.lineTo(a.x + (b.x - a.x) * f, a.y + (b.y - a.y) * f); break;
+      }
+      ctx.stroke(); left -= s.len;
+    }
+  }
   ctx.restore();
 }
 
@@ -131,6 +168,22 @@ export function background(draw) {
   return bg;
 }
 export function image(file) { const img = new Image(); img.src = fs.readFileSync(path.join(ROOT, 'assets', file)); return img; }
+// An SVG from assets/ (such as a vendor's official service icon), rasterised at px pixels on its longer side. SVGs
+// decode asynchronously, so await it at the top of the scene module: const ec2 = await svgImage('aws/ec2.svg', 320).
+// Pass the largest size it reaches on screen, camera zoom included, so it stays sharp.
+export async function svgImage(file, px) {
+  let svg = fs.readFileSync(path.join(ROOT, 'assets', file), 'utf8');
+  svg = svg.replace(/<svg\b[^>]*>/, tag => {
+    const num = k => +(tag.match(new RegExp(`\\s${k}="([\\d.]+)`))?.[1] ?? 0);
+    const vb = tag.match(/viewBox="([^"]+)"/)?.[1].trim().split(/[\s,]+/).map(Number) ?? [0, 0, num('width'), num('height')];
+    if (!vb[2] || !vb[3]) throw new Error('svg needs a viewBox or width and height: ' + file);
+    const k = px / Math.max(vb[2], vb[3]);
+    tag = tag.replace(/\s(width|height)="[^"]*"/g, '');
+    if (!/viewBox=/.test(tag)) tag = tag.replace('<svg', `<svg viewBox="${vb.join(' ')}"`);
+    return tag.replace('<svg', `<svg width="${Math.round(vb[2] * k)}" height="${Math.round(vb[3] * k)}"`);
+  });
+  return loadImage(Buffer.from(svg));
+}
 
 // ---------- nodes ----------
 let NOW = 0;
@@ -178,8 +231,17 @@ kind('text', {
   ax: (n, w) => ({ center: w / 2, right: w })[n.align] ?? 0,
   paint(ctx, n, w, h) { txt(ctx, n.text, 0, h / 2, n.size ?? 32, n.weight ?? 400, n.family ?? 'Body', n.color ?? '#fff'); },
 });
-// icon: icon (name in icons.js), size, color, lineWidth
-kind('icon', { box: n => ({ w: n.size ?? 32, h: n.size ?? 32 }), paint(ctx, n, w) { icon(ctx, n.icon, 0, 0, w, n.color ?? '#fff', n.lineWidth); } });
+// icon: icon (name in icons.js), size, color, lineWidth, draw, to, toColor, mix
+// draw (0..1): animate 0 -> 1 to draw the icon on. to + mix (0..1): redraw into the icon named in `to`, the first
+// icon erasing back along its strokes while the second draws on; mix 1 shows `to`.
+kind('icon', {
+  box: n => ({ w: n.size ?? 32, h: n.size ?? 32 }),
+  paint(ctx, n, w) {
+    const c = n.color ?? '#fff', d = n.draw ?? 1, m = n.to ? clamp01(n.mix ?? 0) : 0;
+    if (m < 1) icon(ctx, n.icon, 0, 0, w, c, n.lineWidth, d * clamp01(1 - m / 0.6));
+    if (m > 0) icon(ctx, n.to, 0, 0, w, n.toColor ?? c, n.lineWidth, clamp01((m - 0.4) / 0.6));
+  },
+});
 // image: img (from image('file.png')), w, h
 kind('image', { box: n => ({ w: n.w ?? n.img.width, h: n.h ?? n.img.height }), paint(ctx, n, w, h) { ctx.drawImage(n.img, 0, 0, w, h); } });
 // dot: cx, cy, r, color. Move it with x/y.
@@ -207,30 +269,53 @@ export function pathNode(parent, d, o = {}) {
   };
   return n;
 }
+// SVG path data to points, about every 0.5 units along curves. A point that starts a subpath has m: true.
 function flatten(d) {
-  const tok = d.match(/[a-zA-Z]|-?(?:\d*\.\d+|\d+)(?:e-?\d+)?/g); let i = 0, cmd = '', x = 0, y = 0, sx = 0, sy = 0; const pts = [];
+  const tok = d.match(/[a-zA-Z]|-?(?:\d*\.\d+|\d+)(?:e-?\d+)?/g); let i = 0, cmd = '', x = 0, y = 0, sx = 0, sy = 0, qx = 0, qy = 0, last = ''; const pts = [];
   const num = () => Number(tok[i++]);
+  const flag = () => { const t = tok[i]; if (t.length > 1 && /^[01]/.test(t)) { tok[i] = t.slice(1); return +t[0]; } i++; return +t; }; // arc flags may be written together: 0 01.5
+  const curve = (pt, n) => { for (let k = 1; k <= n; k++) pts.push(pt(k / n)); };
   while (i < tok.length) {
     if (/[a-zA-Z]/.test(tok[i])) cmd = tok[i++];
-    const rel = cmd === cmd.toLowerCase(), C = cmd.toUpperCase(), ox = rel ? x : 0, oy = rel ? y : 0;
-    if (C === 'M') { x = ox + num(); y = oy + num(); sx = x; sy = y; pts.push({ x, y }); cmd = rel ? 'l' : 'L'; }
+    const rel = cmd === cmd.toLowerCase(), C = cmd.toUpperCase(), ox = rel ? x : 0, oy = rel ? y : 0, x0 = x, y0 = y;
+    let cx = x, cy = y; // the control point a following S or T reflects
+    if (C === 'M') { x = ox + num(); y = oy + num(); sx = x; sy = y; pts.push({ x, y, m: true }); cmd = rel ? 'l' : 'L'; }
     else if (C === 'L') { x = ox + num(); y = oy + num(); pts.push({ x, y }); }
     else if (C === 'H') { x = ox + num(); pts.push({ x, y }); }
     else if (C === 'V') { y = oy + num(); pts.push({ x, y }); }
-    else if (C === 'C' || C === 'Q') {
-      const c = C === 'C' ? [ox + num(), oy + num(), ox + num(), oy + num()] : [ox + num(), oy + num()];
-      const ex = ox + num(), ey = oy + num(), x0 = x, y0 = y;
-      for (let k = 1; k <= 48; k++) {
-        const t = k / 48, u = 1 - t;
-        pts.push(C === 'C'
-          ? { x: u ** 3 * x0 + 3 * u * u * t * c[0] + 3 * u * t * t * c[2] + t ** 3 * ex, y: u ** 3 * y0 + 3 * u * u * t * c[1] + 3 * u * t * t * c[3] + t ** 3 * ey }
-          : { x: u * u * x0 + 2 * u * t * c[0] + t * t * ex, y: u * u * y0 + 2 * u * t * c[1] + t * t * ey });
-      }
-      x = ex; y = ey;
+    else if (C === 'C' || C === 'S') {
+      const [ax, ay] = C === 'C' ? [ox + num(), oy + num()] : last === 'C' ? [2 * x0 - qx, 2 * y0 - qy] : [x0, y0];
+      const bx = ox + num(), by = oy + num(); x = ox + num(); y = oy + num(); cx = bx; cy = by;
+      curve(t => { const u = 1 - t; return { x: u ** 3 * x0 + 3 * u * u * t * ax + 3 * u * t * t * bx + t ** 3 * x, y: u ** 3 * y0 + 3 * u * u * t * ay + 3 * u * t * t * by + t ** 3 * y }; }, 48);
+    } else if (C === 'Q' || C === 'T') {
+      const [ax, ay] = C === 'Q' ? [ox + num(), oy + num()] : last === 'Q' ? [2 * x0 - qx, 2 * y0 - qy] : [x0, y0];
+      x = ox + num(); y = oy + num(); cx = ax; cy = ay;
+      curve(t => { const u = 1 - t; return { x: u * u * x0 + 2 * u * t * ax + t * t * x, y: u * u * y0 + 2 * u * t * ay + t * t * y }; }, 48);
+    } else if (C === 'A') {
+      const rx = num(), ry = num(), rot = num(), fa = flag(), fsw = flag(); x = ox + num(); y = oy + num();
+      arcPoints(pts, x0, y0, rx, ry, rot, fa, fsw, x, y);
     } else if (C === 'Z') { x = sx; y = sy; pts.push({ x, y }); }
     else throw new Error('path command not supported for length: ' + cmd);
+    last = C === 'C' || C === 'S' ? 'C' : C === 'Q' || C === 'T' ? 'Q' : ''; qx = cx; qy = cy;
   }
   return pts;
+}
+// An SVG elliptical arc as points (endpoint to centre parameterisation, SVG 1.1 appendix F.6.5).
+function arcPoints(pts, x0, y0, rx, ry, rot, fa, fsw, x, y) {
+  rx = Math.abs(rx); ry = Math.abs(ry);
+  if (!rx || !ry || (x0 === x && y0 === y)) { pts.push({ x, y }); return; }
+  const r = rot * Math.PI / 180, c = Math.cos(r), s = Math.sin(r);
+  const dx = (x0 - x) / 2, dy = (y0 - y) / 2, x1 = c * dx + s * dy, y1 = -s * dx + c * dy;
+  const L = x1 * x1 / (rx * rx) + y1 * y1 / (ry * ry); if (L > 1) { rx *= Math.sqrt(L); ry *= Math.sqrt(L); }
+  const k = (fa === fsw ? -1 : 1) * Math.sqrt(Math.max(0, (rx * rx * ry * ry - rx * rx * y1 * y1 - ry * ry * x1 * x1) / (rx * rx * y1 * y1 + ry * ry * x1 * x1)));
+  const ccx = k * rx * y1 / ry, ccy = -k * ry * x1 / rx, cx = c * ccx - s * ccy + (x0 + x) / 2, cy = s * ccx + c * ccy + (y0 + y) / 2;
+  const ang = (ux, uy, vx, vy) => Math.atan2(ux * vy - uy * vx, ux * vx + uy * vy);
+  const ux = (x1 - ccx) / rx, uy = (y1 - ccy) / ry, t1 = ang(1, 0, ux, uy);
+  let dt = ang(ux, uy, (-x1 - ccx) / rx, (-y1 - ccy) / ry);
+  if (!fsw && dt > 0) dt -= 2 * Math.PI; else if (fsw && dt < 0) dt += 2 * Math.PI;
+  const n = Math.max(4, Math.ceil(Math.abs(dt) * Math.max(rx, ry) * 2));
+  for (let j = 1; j < n; j++) { const t = t1 + dt * j / n; pts.push({ x: c * rx * Math.cos(t) - s * ry * Math.sin(t) + cx, y: s * rx * Math.cos(t) + c * ry * Math.sin(t) + cy }); }
+  pts.push({ x, y });
 }
 
 // ---------- drawing ----------

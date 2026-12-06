@@ -58,9 +58,9 @@ Each segment is `[node, keyframes, { at, duration, ease, times }]`. `at` is an a
 | `group` | `w`, `h` (only for the transform origin). `filter` (a CSS filter string) rasterizes the subtree once and reuses it, so animate the group itself, never its children. |
 | `box` | `w`, `h`, `radius` (number or `[tl, tr, br, bl]`), `fill`, `borderWidth`, `borderColor`, `dashed`, `shadow {x, y, blur, color}`, `glow {blur, color}`, `clip` |
 | `text` | `text`, `size`, `weight`, `family`, `color`, `align` (where `left` sits on the line) |
-| `icon` | `icon` (name in `icons.js`), `size`, `color`, `lineWidth` |
+| `icon` | `icon` (name in `icons.js`), `size`, `color`, `lineWidth`. Animate `draw` 0→1 to draw it on stroke by stroke. Set `to` (another icon, with optional `toColor`) and animate `mix` 0→1 to redraw it into that icon. |
 | `path` | `pathNode(parent, d, {color, width, progress})`: animate `progress` 0→1 to draw it on; `length` and `pointAt(l)` move things along it |
-| `dot`, `image` | `cx, cy, r, color`; `img` from `image('file.png')` in `assets/`, `w`, `h` |
+| `dot`, `image` | `cx, cy, r, color`; `img` from `image('file.png')` in `assets/`, or for an SVG `await svgImage('file.svg', px)` at the top of the scene module, `w`, `h` |
 
 Give the video's recurring elements (a chip, a token, a cache cell) their own kind instead of rebuilding them from boxes: `kind(name, { box: n => ({ w, h }), paint(ctx, n, w, h) })`, with optional `inset`, `clip` and `ax`, as documented in `graph.mjs`. Size a kind from its text in `box()` so it grows when its text changes. Paint with the exported helpers: `txt`, `icon`, `fillStroke`, `dropShadow`, `glow`, `spreadRing`. A kind's `paint` reads only its own node `n` and draws only through the `ctx` it is given; the renderer measures what it paints to know which part of the frame changed.
 

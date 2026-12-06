@@ -59,6 +59,20 @@ Ask: where on screen should the viewer be looking right now? Then make that the 
 
 Color alone is a label, not focus. Give moving objects a **clear path**: nothing they cross or brush (titles, labels, other objects) competes with them, so move or fade whatever is in the way.
 
+## Icons and labels
+
+An element with an icon (the icon list in `style.md`) enters as icon and label together on its keyword. When the sentence that names it ends, the label leaves and the icon alone carries the element for the rest of the video. Each element has one icon, and every icon on screen stands for something the narration has named.
+
+Let icons act out the idea in place of a caption. An icon can **draw on** stroke by stroke as the narration names it, and **redraw** into another icon for a state change: its strokes erase as the new icon's strokes draw.
+
+Examples:
+
+- In TCP retransmission, a package icon travels the lane from laptop to server.
+- On "it gets lost", the package shakes and fades halfway.
+- On "the sender starts a timer", a clock draws on as the timeout runs out.
+- On "and sends it again", a new package arrives and the server pulses.
+- When a site moves off a laptop onto a cloud server, the laptop redraws into the server.
+
 ## Tempo
 
 Vary the pace with the meaning. Routine exchanges are quick and snappy. The **climax** (the problem, the failure, the key insight) gets the tightest framing and a held moment of stillness before the resolution. The resolution gets a clear release, such as a settle, a pull back or a breath. Each entrance lands on its narration keyword, and each element stays until the sentence that needs it ends. While narration plays, keep the eye guided; a stretch of more than about 2.5 s with nothing changing needs a reason.
