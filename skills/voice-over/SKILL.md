@@ -17,12 +17,14 @@ Give each passage a distinct seed. Save each raw WAV with its passage number and
 
 ## Check what was said
 
+Before transcribing, list the passage's unusual terms: names, acronyms, product names, and coined words, such as "Crumb", "AMI", "SYN" and "ACK". Pass only that list to the recognizer as its hotwords, never the whole passage, so it can still hear a word that was read wrong. A recognizer that hasn't been told the terms mishears correct readings ("Crumb" as "Chrome") and makes good takes look wrong.
+
 Transcribe each selected WAV with a speech recognizer for the narration language. Compare the transcript with the passage. Treat "3,000" and "three thousand" as equivalent. Flag changed values, units, names, and missing words. On a mismatch such as "three thousand" versus "thirty thousand," replay the flagged phrase against the script. Keep the take if the words are clear and correct. Regenerate and recheck the passage if the reading is wrong or ambiguous.
 
 ## Finish the audio
 
-Join the selected WAVs in script order. Leave 0.2-0.6 seconds of silence between passages, counting silence already present at the edges. Use the shorter pause for a continuing thought and the longer pause for a change of subject. Run FFmpeg once on the joined track to reduce low-frequency rumble, normalize loudness across the narration, and export the AAC file.
+Join the selected WAVs in script order. Leave 0.2-0.6 seconds of silence between passages, counting silence already present at the edges. Use the shorter pause for a continuing thought and the longer pause for a change of subject. Run FFmpeg once on the joined track to reduce low-frequency rumble, normalize loudness across the narration, and export the AAC file. Keep `-aac_coder fast`: with the default coder, some FFmpeg builds (seen on 9.1 for Windows) stall at the end of the opening silence and never finish.
 
 ```sh
-ffmpeg -i joined.wav -af "highpass=f=45,loudnorm=I=-16:TP=-1.5:LRA=9" -c:a aac -b:a 192k -ar 48000 narration.m4a
+ffmpeg -i joined.wav -af "highpass=f=45,loudnorm=I=-16:TP=-1.5:LRA=9" -c:a aac -aac_coder fast -b:a 192k -ar 48000 narration.m4a
 ```
