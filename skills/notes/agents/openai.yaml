@@ -1,5 +1,5 @@
 interface:
   display_name: "Notes"
-  short_description: "Publish an HTML page to the notes site"
+  short_description: "Deploy an HTML page to the notes site"
 policy:
   allow_implicit_invocation: false
