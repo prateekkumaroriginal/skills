@@ -1,0 +1,5 @@
+interface:
+  display_name: "Variations"
+  short_description: "Labeled design variations shown inline to pick from"
+policy:
+  allow_implicit_invocation: false

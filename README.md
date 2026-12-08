@@ -12,3 +12,5 @@
 ## Benchmarks
 
 - [`benchmarks/director-kit`](benchmarks/director-kit/README.md): renders one fixed video with the director skill's render kit and records the machine's configuration and the time. Results are in [RESULTS.md](benchmarks/director-kit/RESULTS.md).
+- `variations`: Shows numbered design variations inline, built from the project's real components, and iterates in rounds on the user's picks. Invoke explicitly with `$variations`.
+- `notes`: Publishes an HTML page to the notes site: follows its design docs, links it on the homepage, deploys with the Vercel CLI and commits it. Invoke explicitly with `$notes`.
