@@ -13,4 +13,4 @@ The notes site is the repo `prateekkumaroriginal/notes`, usually at `~/PRATEEK/p
 3. Add a clean-URL rewrite for it in `vercel.json`, like the existing ones.
 4. Commit and push only the files for this page.
 5. Do not deploy with the Vercel CLI unless the user asks for it.
-6. Return the deployed URL: `https://notes-roan-sigma-72.vercel.app/<slug>`. Vercel deploys on push, so check it returns HTTP 200 before reporting it. If it doesn't yet, say the deploy is still pending and give the URL anyway.
+6. Return the deployed URL: `https://notes.prateekkumar.site/<slug>`. Vercel deploys on push, so check it returns HTTP 200 before reporting it. If it doesn't yet, say the deploy is still pending and give the URL anyway.
