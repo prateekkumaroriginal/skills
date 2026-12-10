@@ -23,7 +23,7 @@ Transcribe each selected WAV with a speech recognizer for the narration language
 
 ## Finish the audio
 
-Join the selected WAVs in script order. Leave 0.2-0.6 seconds of silence between passages, counting silence already present at the edges. Use the shorter pause for a continuing thought and the longer pause for a change of subject. Run FFmpeg once on the joined track to reduce low-frequency rumble, normalize loudness across the narration, and export the AAC file. Keep `-aac_coder fast`: with the default coder, some FFmpeg builds (seen on 9.1 for Windows) stall at the end of the opening silence and never finish.
+Join the selected WAVs in script order. Start the track with 1.0 second of silence before the first word: Bluetooth earbuds and some players lose the first moments of audio while they wake up. Leave 0.2-0.6 seconds of silence between passages, counting silence already present at the edges. Use the shorter pause for a continuing thought and the longer pause for a change of subject. Run FFmpeg once on the joined track to reduce low-frequency rumble, normalize loudness across the narration, and export the AAC file. Keep `-aac_coder fast`: with the default coder, some FFmpeg builds (seen on 9.1 for Windows) stall at the end of the opening silence and never finish.
 
 ```sh
 ffmpeg -i joined.wav -af "highpass=f=45,loudnorm=I=-16:TP=-1.5:LRA=9" -c:a aac -aac_coder fast -b:a 192k -ar 48000 narration.m4a
